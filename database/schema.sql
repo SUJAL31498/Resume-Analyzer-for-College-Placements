@@ -35,7 +35,11 @@ CREATE TABLE IF NOT EXISTS resumes (
         CHECK (status IN ('uploaded', 'processing', 'processed', 'failed')),
     error_message TEXT,
     uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    processed_at TIMESTAMPTZ
+    processed_at TIMESTAMPTZ,
+
+    -- Sprint 6 (DR-08): when this resume becomes eligible for deletion
+    -- under the institution's data retention policy. NULL = not yet set.
+    retention_expires_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_resumes_user_uploaded
@@ -381,9 +385,10 @@ CREATE INDEX IF NOT EXISTS idx_jd_skills_skill
 CREATE TABLE IF NOT EXISTS resume_jd_comparisons (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    resume_id UUID NOT NULL
+    -- Sprint 6 (DR-08): nullable so audit log row is preserved when resume is deleted
+    resume_id UUID
         REFERENCES resumes(id)
-        ON DELETE CASCADE,
+        ON DELETE SET NULL,
 
     job_id UUID NOT NULL
         REFERENCES job_opportunities(id)
@@ -460,9 +465,10 @@ CREATE INDEX IF NOT EXISTS idx_jd_skill_matches_matched
 CREATE TABLE IF NOT EXISTS resume_job_recommendations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    resume_id UUID NOT NULL
+    -- Sprint 6 (DR-08): nullable so audit log row is preserved when resume is deleted
+    resume_id UUID
         REFERENCES resumes(id)
-        ON DELETE CASCADE,
+        ON DELETE SET NULL,
 
     job_id UUID NOT NULL
         REFERENCES job_opportunities(id)
@@ -501,9 +507,10 @@ CREATE TABLE IF NOT EXISTS staff_resume_access_log (
         REFERENCES users(id)
         ON DELETE CASCADE,
 
-    resume_id UUID NOT NULL
+    -- Sprint 6 (DR-08): nullable so audit log row is preserved when resume is deleted
+    resume_id UUID
         REFERENCES resumes(id)
-        ON DELETE CASCADE,
+        ON DELETE SET NULL,
 
     analysis_id UUID
         REFERENCES resume_analyses(id)

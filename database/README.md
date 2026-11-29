@@ -1,6 +1,6 @@
 # Resume Analyzer — Database
 
-PostgreSQL 18 database schema covering Sprint 1 through Sprint 5.
+PostgreSQL 18 database schema covering Sprint 1 through Sprint 6.
 
 ---
 
@@ -170,6 +170,34 @@ Covers user stories **US-14 to US-15**.
 
 ---
 
+## Sprint 6 — Security, Privacy & Responsible Use
+
+Covers user story **US-17**.
+
+| User Story | Description |
+|---|---|
+| US-17 | Protect student resume data — handle personal data securely and only when required |
+
+### Requirements
+
+- NFR-03: Personal data handled securely and only when required.
+- NFR-09: Display only information necessary for a particular task.
+- DR-08: Data handling and retention follow defined privacy rules.
+
+### Changes (ALTER TABLE — run after Sprint 5)
+
+| Table | Change | Why |
+|---|---|---|
+| `resumes` | Added `retention_expires_at TIMESTAMPTZ` | Records when the resume is eligible for deletion under the institution's retention policy (DR-08) |
+| `staff_resume_access_log` | `resume_id` changed from `NOT NULL / ON DELETE CASCADE` to nullable / `ON DELETE SET NULL` | Preserves the audit log row when the underlying resume is deleted, so access evidence is retained (DR-07, DR-08) |
+
+### Design Notes
+
+- `retention_expires_at` being `NULL` means no expiry has been set yet — either the retention period has not started or the policy does not apply to that resume.
+- Changing `resume_id` to `ON DELETE SET NULL` means the audit log row survives resume deletion: `staff_user_id`, `student_user_id`, `access_type`, and `accessed_at` are all preserved; only `resume_id` becomes `NULL`.
+
+---
+
 ## Database Setup
 
 Make sure PostgreSQL 18 is running and the `resume_analyzer` database exists.
@@ -203,6 +231,9 @@ psql -U postgres -d resume_analyzer -f database/migration/sprint4_job_matching.s
 
 # Sprint 5 — run after Sprint 4
 psql -U postgres -d resume_analyzer -f database/migration/sprint5_placement_staff.sql
+
+# Sprint 6 — run after Sprint 5
+psql -U postgres -d resume_analyzer -f database/migration/sprint6_privacy_retention.sql
 ```
 
 Replace `postgres` with your PostgreSQL username if different.
@@ -270,6 +301,7 @@ erDiagram
         text error_message
         timestamptz uploaded_at
         timestamptz processed_at
+        timestamptz retention_expires_at
     }
 
     RESUME_SECTIONS {
@@ -435,8 +467,8 @@ The editable Mermaid source is also available in [`erd.mmd`](erd.mmd).
 - **File size:** Resume files must be greater than 0 bytes and no larger than 5 MiB (5,242,880 bytes), enforced by a database constraint.
 - **Job matching scores:** `overall_match_score` and `required_skills_match_score` are `NUMERIC(5,2)` constrained to 0–100. `match_confidence` on `jd_skill_matches` is `NUMERIC(5,4)` constrained to 0–1.
 - **Soft delete for reports:** `placement_reports` uses `is_archived` instead of hard deletion to satisfy institutional data retention requirements.
-- **Audit log cascade:** When a user or resume is deleted, associated `staff_resume_access_log` rows are deleted too (consistent with right-to-erasure). If only an analysis is deleted, the log row's `analysis_id` is set to NULL — the access event is preserved.
-
+- **Audit log survives resume deletion (Sprint 6):** `staff_resume_access_log.resume_id` is nullable with `ON DELETE SET NULL`. When a resume is deleted, the log row is kept — `resume_id` becomes `NULL` but `staff_user_id`, `student_user_id`, `access_type`, and `accessed_at` are preserved for governance evidence (DR-07, DR-08).
+- **Data retention expiry (Sprint 6):** `resumes.retention_expires_at` records when a resume becomes eligible for deletion. `NULL` means the retention period has not been set yet.
 ---
 
 ## Backend Integration Notes
@@ -457,3 +489,5 @@ The editable Mermaid source is also available in [`erd.mmd`](erd.mmd).
 - Insert a row into `staff_resume_access_log` every time a placement officer or counselor views student resume or analysis data.
 - Insert into `placement_reports` when a placement officer generates a summary report; store only aggregated statistics in `report_data`, never individual student records.
 - Set `placement_reports.is_archived = TRUE` to hide a report from the UI; do not hard-delete report rows.
+- Set `resumes.retention_expires_at` when a retention period is determined for a resume; use it to schedule or trigger deletion workflows.
+- Do not hard-delete `staff_resume_access_log` rows manually — let the FK `ON DELETE SET NULL` / `ON DELETE CASCADE` rules handle cleanup automatically.
