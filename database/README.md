@@ -172,29 +172,48 @@ Covers user stories **US-14 to US-15**.
 
 ## Sprint 6 — Security, Privacy & Responsible Use
 
-Covers user story **US-17**.
+Covers user stories **US-16 to US-19**.
 
 | User Story | Description |
 |---|---|
-| US-17 | Protect student resume data — handle personal data securely and only when required |
+| US-16 | Manage role-based access — users access only what their role allows |
+| US-17 | Protect student resume data — personal data handled securely and only when needed |
+| US-18 | Keep automated results as supporting information — final decisions stay with humans |
+| US-19 | Check scoring and matching for fairness — flag and review potential fairness issues |
 
 ### Requirements
 
+- FR-15: Role-based access management.
 - NFR-03: Personal data handled securely and only when required.
-- NFR-09: Display only information necessary for a particular task.
+- NFR-07: Access control decisions are enforceable and auditable.
+- NFR-09: Display only information necessary for the task.
+- DR-06: Automated results act as supporting information; final decisions by humans.
+- DR-07: Permission changes and access events are audited.
 - DR-08: Data handling and retention follow defined privacy rules.
+- DR-09: Scoring and matching factors are reviewable; fairness issues are recorded.
 
-### Changes (ALTER TABLE — run after Sprint 5)
+### ALTER TABLE changes (US-17)
 
 | Table | Change | Why |
 |---|---|---|
 | `resumes` | Added `retention_expires_at TIMESTAMPTZ` | Records when the resume is eligible for deletion under the institution's retention policy (DR-08) |
-| `staff_resume_access_log` | `resume_id` changed from `NOT NULL / ON DELETE CASCADE` to nullable / `ON DELETE SET NULL` | Preserves the audit log row when the underlying resume is deleted, so access evidence is retained (DR-07, DR-08) |
+| `staff_resume_access_log` | `resume_id` changed from `NOT NULL / ON DELETE CASCADE` to nullable / `ON DELETE SET NULL` | Preserves the audit log row when the underlying resume is deleted (DR-07, DR-08) |
+
+### New Tables
+
+| Table | Covers | Purpose |
+|---|---|---|
+| `role_change_log` | US-16 / FR-15, NFR-07, DR-07 | Audit trail for every role grant or revoke — who changed whose role and when |
+| `placement_decisions` | US-18 / DR-06 | Human officer decisions stored separately from automated scores |
+| `fairness_review_flags` | US-19 / DR-09 | Potential fairness issues in scoring or matching recorded for review |
 
 ### Design Notes
 
-- `retention_expires_at` being `NULL` means no expiry has been set yet — either the retention period has not started or the policy does not apply to that resume.
-- Changing `resume_id` to `ON DELETE SET NULL` means the audit log row survives resume deletion: `staff_user_id`, `student_user_id`, `access_type`, and `accessed_at` are all preserved; only `resume_id` becomes `NULL`.
+- **`retention_expires_at` being `NULL`** means no expiry has been set yet — either the retention period has not started or the policy does not apply to that resume.
+- **Audit log on resume deletion:** `staff_resume_access_log.resume_id` is now nullable with `ON DELETE SET NULL`. When a resume is deleted, the log row survives — `resume_id` becomes `NULL` but all other columns (`staff_user_id`, `student_user_id`, `access_type`, `accessed_at`) are preserved.
+- **`placement_decisions` is intentionally separate from `resume_analyses`** — the automated score informs the decision but never determines it. The `analysis_id` FK is nullable (SET NULL on delete) so that the human decision record survives even if the analysis is later removed.
+- **`fairness_review_flags` requires at least one target** — the `chk_fairness_flag_has_target` constraint ensures every flag is linked to either an `analysis_id` or a `comparison_id` (or both), so no orphaned flags can exist.
+- **`role_change_log` uses `ON DELETE RESTRICT` on `changed_by`** — an administrator who has made permission changes cannot be deleted without first reassigning or archiving their change history, preserving accountability.
 
 ---
 
@@ -269,6 +288,17 @@ erDiagram
     RESUMES ||--o{ STAFF_RESUME_ACCESS_LOG : accessed_via
     RESUME_ANALYSES ||--o{ STAFF_RESUME_ACCESS_LOG : logged_in
     USERS ||--o{ PLACEMENT_REPORTS : generates
+    USERS ||--o{ ROLE_CHANGE_LOG : "role changed"
+    USERS ||--o{ ROLE_CHANGE_LOG : "changed by"
+    ROLES ||--o{ ROLE_CHANGE_LOG : recorded_in
+    USERS ||--o{ PLACEMENT_DECISIONS : decides
+    USERS ||--o{ PLACEMENT_DECISIONS : "decided for"
+    RESUMES ||--o{ PLACEMENT_DECISIONS : subject_of
+    RESUME_ANALYSES ||--o{ PLACEMENT_DECISIONS : informed
+    RESUME_ANALYSES ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
+    RESUME_JD_COMPARISONS ||--o{ FAIRNESS_REVIEW_FLAGS : flagged_in
+    USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "flagged by"
+    USERS ||--o{ FAIRNESS_REVIEW_FLAGS : "reviewed by"
 
     USERS {
         uuid id PK
@@ -445,6 +475,39 @@ erDiagram
         timestamptz generated_at
         boolean is_archived
     }
+
+    ROLE_CHANGE_LOG {
+        uuid id PK
+        uuid user_id FK
+        smallint role_id FK
+        uuid changed_by FK
+        varchar change_type
+        timestamptz changed_at
+    }
+
+    PLACEMENT_DECISIONS {
+        uuid id PK
+        uuid student_user_id FK
+        uuid resume_id FK
+        uuid analysis_id FK
+        uuid decided_by FK
+        varchar decision
+        text decision_notes
+        timestamptz decided_at
+    }
+
+    FAIRNESS_REVIEW_FLAGS {
+        uuid id PK
+        uuid analysis_id FK
+        uuid comparison_id FK
+        uuid flagged_by FK
+        varchar concern_type
+        text description
+        varchar status
+        uuid reviewed_by FK
+        timestamptz reviewed_at
+        timestamptz flagged_at
+    }
 ```
 
 The editable Mermaid source is also available in [`erd.mmd`](erd.mmd).
@@ -469,6 +532,9 @@ The editable Mermaid source is also available in [`erd.mmd`](erd.mmd).
 - **Soft delete for reports:** `placement_reports` uses `is_archived` instead of hard deletion to satisfy institutional data retention requirements.
 - **Audit log survives resume deletion (Sprint 6):** `staff_resume_access_log.resume_id` is nullable with `ON DELETE SET NULL`. When a resume is deleted, the log row is kept — `resume_id` becomes `NULL` but `staff_user_id`, `student_user_id`, `access_type`, and `accessed_at` are preserved for governance evidence (DR-07, DR-08).
 - **Data retention expiry (Sprint 6):** `resumes.retention_expires_at` records when a resume becomes eligible for deletion. `NULL` means the retention period has not been set yet.
+- **Human decisions vs automated scores (Sprint 6):** `placement_decisions` is kept separate from `resume_analyses` by design. The automated score informs but never determines the decision (DR-06).
+- **Fairness flags (Sprint 6):** `fairness_review_flags` requires at least one of `analysis_id` or `comparison_id` to be set, enforced by a check constraint. Flags go through `open → reviewed / dismissed` lifecycle (DR-09).
+- **Role change audit (Sprint 6):** `role_change_log` records every role grant and revoke with the responsible administrator. `ON DELETE RESTRICT` on `changed_by` preserves accountability (FR-15, DR-07).
 ---
 
 ## Backend Integration Notes
@@ -491,3 +557,6 @@ The editable Mermaid source is also available in [`erd.mmd`](erd.mmd).
 - Set `placement_reports.is_archived = TRUE` to hide a report from the UI; do not hard-delete report rows.
 - Set `resumes.retention_expires_at` when a retention period is determined for a resume; use it to schedule or trigger deletion workflows.
 - Do not hard-delete `staff_resume_access_log` rows manually — let the FK `ON DELETE SET NULL` / `ON DELETE CASCADE` rules handle cleanup automatically.
+- Insert a row into `role_change_log` every time an administrator grants or revokes a role via `user_roles`.
+- Insert a row into `placement_decisions` when a placement officer records their final decision about a student; always populate `decision_notes` to explain the reasoning.
+- Insert a row into `fairness_review_flags` when a reviewer identifies a potential fairness issue in scoring or matching; update `status`, `reviewed_by`, and `reviewed_at` when the flag is resolved.
