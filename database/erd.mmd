@@ -49,13 +49,14 @@ erDiagram
     IMPROVEMENT_SUGGESTIONS ||--o{ RESUME_IMPROVEMENT_LOG : addressed_in
 
     USERS {
-        uuid id PK
-        varchar full_name
-        varchar email UK
-        text password_hash
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
+    uuid id PK
+    varchar full_name
+    varchar email UK
+    text password_hash
+    boolean is_active
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz consent_at
     }
     ROLES {
         smallint id PK

@@ -20,7 +20,7 @@ Covers user stories **US-01 to US-04**.
 | Table | Purpose |
 |---|---|
 | `users` | Student and officer accounts |
-| `roles` | Role catalog (`student`, `placement_officer`, `admin`) |
+| `roles` | Role catalog (`student`, `placement_officer`, `admin`, `career_counselor`) |
 | `user_roles` | Many-to-many user ↔ role mapping |
 | `resumes` | Resume file metadata and processing status |
 | `resume_sections` | Parsed resume content (education, skills, experience, etc.) |
@@ -200,6 +200,7 @@ Covers user stories **US-16 to US-19**.
 |---|---|---|
 | `resumes` | Added `retention_expires_at TIMESTAMPTZ` | Records when the resume is eligible for deletion under the institution's retention policy (DR-08) |
 | `staff_resume_access_log` | `resume_id` changed from `NOT NULL / ON DELETE CASCADE` to nullable / `ON DELETE SET NULL` | Preserves the audit log row when the underlying resume is deleted (DR-07, DR-08) |
+| `users` | Added `consent_at TIMESTAMPTZ` | Records when the user provided consent |
 
 ### New Tables
 
@@ -321,13 +322,14 @@ erDiagram
     IMPROVEMENT_SUGGESTIONS ||--o{ RESUME_IMPROVEMENT_LOG : addressed_in
 
     USERS {
-        uuid id PK
-        varchar full_name
-        varchar email UK
-        text password_hash
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
+    uuid id PK
+    varchar full_name
+    varchar email UK
+    text password_hash
+    boolean is_active
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz consent_at
     }
 
     ROLES {
